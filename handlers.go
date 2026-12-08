@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -82,13 +83,20 @@ func execute(w http.ResponseWriter, r *http.Request, command Command) {
 		}
 		cmd := exec.CommandContext(ctx, "zvm", "run", whichZig(r), "fmt", "--stdin")
 		cmd.Stdin = fd
-		output, err = cmd.CombinedOutput()
-		output = output[:len([]byte(zigSource))]
+		output, err = cmd.Output()
 	}
 
 	if err != nil {
 		logger.Error().Err(err).Msg("running the command")
-		w.WriteHeader(http.StatusBadRequest)
+
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && len(exitErr.Stderr) > 0 {
+			http.Error(w, string(exitErr.Stderr), http.StatusInternalServerError)
+		} else {
+			http.Error(w, "formatting failed", http.StatusInternalServerError)
+		}
+
+		return
 	}
 
 	_, err = w.Write(output)
